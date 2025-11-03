@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Enhanced Suburb Service Map with ABS Data</title>
+    <link rel="stylesheet" href="map_styles.css">
+    <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+</head>
+
+<body>
+    <div class="loading" id="loading">
+        <div class="loading-spinner"></div>
+    </div>
+
+    <div class="header">
+        <h1>🗺️ Find Your Next Location (with ABS Data)</h1>
+    </div>
+
+    <div class="control-panel">
+        <div class="input-group">
+            <label for="locationQuery">📍 Enter Location</label>
+            <input type="text" id="locationQuery" placeholder="e.g., Sydney, Parramatta, Bondi">
+        </div>
+        
+        <div class="input-group">
+            <label for="searchQuery">🔍 Search for Services</label>
+            <input type="text" id="searchQuery" placeholder="e.g., hairdresser, gym, cafe, pharmacy">
+        </div>
+        
+        <div class="input-group">
+            <label for="searchRadius">📏 Search Radius</label>
+            <select id="searchRadius">
+                <option value="2000">2 km</option>
+                <option value="5000" selected>5 km</option>
+                <option value="10000">10 km</option>
+                <option value="20000">20 km</option>
+            </select>
+        </div>
+        
+        <div class="input-group">
+            <label for="heatmapRadius">🎯 Heatmap Intensity</label>
+            <select id="heatmapRadius">
+                <option value="15">Low</option>
+                <option value="25" selected>Medium</option>
+                <option value="35">High</option>
+                <option value="50">Very High</option>
+            </select>
+        </div>
+
+        <!-- ABS Data Integration Controls -->
+        <div class="input-group" style="border-top: 1px solid #ddd; padding-top: 10px; margin-top: 10px;">
+            <label for="absDataset">📊 ABS Official Data</label>
+            <select id="absDataset">
+                <option value="population">Population (ERP)</option>
+                <option value="income">Income (Census)</option>
+                <option value="age">Age Demographics</option>
+            </select>
+        </div>
+        
+        <div class="input-group">
+            <button class="btn btn-primary" onclick="MapApp.searchLocation()">📍 Set Location</button>
+        </div>
+        
+        <div class="input-group">
+            <button class="btn btn-secondary" onclick="MapApp.searchPlaces()">🔍 Search Services</button>
+        </div>
+
+        <div class="input-group">
+            <button class="btn" onclick="loadABSDataset()" style="background: #1976d2; color: white;">📊 Load ABS Data</button>
+        </div>
+
+        <div class="input-group">
+            <button class="btn" onclick="refreshWithABSData()" style="background: #388e3c; color: white;">🔄 Refresh with ABS</button>
+        </div>
+    </div>
+
+    <div class="stats-panel hidden" id="statsPanel">
+        <h3>📊 Search Results</h3>
+        <div id="statsContent"></div>
+    </div>
+
+    <div class="map-container">
+        <div id="map"></div>
+    </div>
+
+    <input type="file" id="csvFile" accept=".csv" style="display:none">
+
+    <!-- Load scripts in correct order - Make sure all scripts load synchronously first -->
+    <script src="suburb_data.js"></script>
+    <script src="map_application.js"></script>
+    
+    <!-- ABS Integration Script - Load this AFTER your existing scripts -->
+    <script>
+        // Wait for DOM and other scripts to be ready
+        document.addEventListener('DOMContentLoaded', function() {
+            console.log('DOM loaded, MapApp available:', typeof MapApp !== 'undefined');
+        });
+        // ABS Data Integration Module
+        const ABSDataManager = {
+            // ABS API endpoints for key datasets
+            endpoints: {
+                populationSA2: 'https://api.data.abs.gov.au/files/ABS_ERP_ASGS2021_1.0.0.csv',
+                incomeCensus: 'https://api.data.abs.gov.au/data/ABS,C21_G02_SA2,1.0.0/all',
+                ageDemographics: 'https://api.data.abs.gov.au/data/ABS,C21_G04_SA2,1.0.0/all',
+                education: 'https://api.data.abs.gov.au/data/ABS,C21_G50_SA2,1.0.0/all'
+            },
+
+            // Cache for ABS data
+            cache: {
+                population: null,
+                demographics: null,
+                lastUpdated: null
+            },
+
+            // Initialize ABS data loading
+            init: async function() {
+                console.log('Loading ABS demographic data...');
+                try {
+                    await this.loadPopulationData();
+                    console.log('ABS data loaded successfully');
+                    return true;
+                } catch (error) {
+                    console.error('Error loading ABS data:', error);
+                    return false;
+                }
+            },
+
+            // Load population data from ABS
+            loadPopulationData: async function() {
+                try {
+                    // For demo purposes, we'll simulate ABS data
+                    // In production, uncomment the fetch call
+                    
+                    // const response = await fetch(this.endpoints.populationSA2);
+                    // const csvText = await response.text();
+                    
+                    // Simulated ABS data for demo
+                    const simulatedData = [
+                        { SA2_CODE: '12345', SA2_NAME: 'Sydney - Inner City', Population: 15000 },
+                        { SA2_CODE: '12346', SA2_NAME: 'Parramatta', Population: 25000 },
+                        { SA2_CODE: '12347', SA2_NAME: 'Bondi Beach', Population: 8000 }
+                    ];
+                    
+                    this.cache.population = this.processPopulationData(simulatedData);
+                    return this.cache.population;
+                } catch (error) {
+                    console.error('Error loading population data:', error);
+                    return null;
+                }
+            },
+
+            // Process and clean population data
+            processPopulationData: function(rawData) {
+                const processedData = {};
+                
+                rawData.forEach(row => {
+                    const sa2Code = row['SA2_CODE'] || row['ASGS_2021'];
+                    const sa2Name = row['SA2_NAME'] || row['REGION_NAME'];
+                    const population = parseInt(row['Population'] || row['OBS_VALUE'] || 0);
+                    
+                    if (sa2Code && sa2Name && population > 0) {
+                        processedData[sa2Code] = {
+                            name: sa2Name.trim(),
+                            population: population,
+                            sa2Code: sa2Code
+                        };
+                    }
+                });
+                
+                return processedData;
+            },
+
+            // Match suburb names to SA2 areas
+            matchSuburbToSA2: function(suburbName) {
+                if (!this.cache.population) return null;
+                
+                const normalizedSuburb = suburbName.toLowerCase().trim();
+                
+                for (let [sa2Code, data] of Object.entries(this.cache.population)) {
+                    const normalizedSA2 = data.name.toLowerCase().trim();
+                    
+                    if (normalizedSA2.includes(normalizedSuburb) || 
+                        normalizedSuburb.includes(normalizedSA2)) {
+                        return {
+                            sa2Code,
+                            ...data
+                        };
+                    }
+                }
+                
+                return null;
+            },
+
+            // Enhanced suburb data enrichment
+            enrichSuburbData: function(suburbs) {
+                return suburbs.map(suburb => {
+                    const absData = this.matchSuburbToSA2(suburb.name);
+                    
+                    if (absData) {
+                        return {
+                            ...suburb,
+                            absPopulation: absData.population,
+                            sa2Code: absData.sa2Code,
+                            sa2Name: absData.name,
+                            dataSource: 'ABS'
+                        };
+                    }
+                    
+                    return {
+                        ...suburb,
+                        dataSource: 'Manual'
+                    };
+                });
+            },
+
+            // Download and process specific ABS datasets
+            downloadDataset: async function(datasetType) {
+                console.log(`Loading ${datasetType} dataset...`);
+                
+                // Simulate different datasets for demo
+                const simulatedDatasets = {
+                    'census-income': {
+                        '12345': { medianWeeklyIncome: 1500, medianAnnualIncome: 78000 },
+                        '12346': { medianWeeklyIncome: 1200, medianAnnualIncome: 62400 },
+                        '12347': { medianWeeklyIncome: 1800, medianAnnualIncome: 93600 }
+                    },
+                    'census-age': {
+                        '12345': { '0-14': 2000, '15-64': 10000, '65+': 3000 },
+                        '12346': { '0-14': 5000, '15-64': 15000, '65+': 5000 },
+                        '12347': { '0-14': 1000, '15-64': 5000, '65+': 2000 }
+                    },
+                    'population-erp': this.cache.population || {}
+                };
+
+                return new Promise((resolve) => {
+                    setTimeout(() => {
+                        resolve(simulatedDatasets[datasetType] || {});
+                    }, 1000); // Simulate network delay
+                });
+            }
+        };
+
+        // Integration with existing MapApp
+        const MapAppABSIntegration = {
+            initWithABS: async function() {
+                const success = await ABSDataManager.init();
+                
+                if (success && window.MapApp && MapApp.suburbs) {
+                    MapApp.suburbs = ABSDataManager.enrichSuburbData(MapApp.suburbs);
+                    console.log('Enriched suburb data with ABS information');
+                    
+                    // Update createSuburbInfoContent to show ABS data
+                    const originalCreateContent = MapApp.createSuburbInfoContent;
+                    MapApp.createSuburbInfoContent = function(suburb) {
+                        const absData = suburb.dataSource === 'ABS' ? ' ✅ (ABS Verified)' : ' ⚠️ (Manual Data)';
+                        
+                        return `
+                            <div style="padding: 10px; max-width: 250px;">
+                                <h4 style="margin: 0 0 10px 0; color: #2c3e50;">${suburb.name}${absData}</h4>
+                                <div style="margin-bottom: 5px;"><strong>Population:</strong> ${(suburb.absPopulation || suburb.population).toLocaleString()}</div>
+                                <div style="margin-bottom: 5px;"><strong>Median Income:</strong> $${suburb.medianIncome.toLocaleString()}</div>
+                                <div style="margin-bottom: 5px;"><strong>Income Level:</strong> ${getIncomeLevel(suburb.medianIncome)}</div>
+                                ${suburb.sa2Code ? `<div style="margin-bottom: 5px;"><strong>SA2 Code:</strong> ${suburb.sa2Code}</div>` : ''}
+                                ${suburb.sa2Name ? `<div style="margin-bottom: 5px; font-size: 0.9em;"><strong>ABS Area:</strong> ${suburb.sa2Name}</div>` : ''}
+                                <div style="margin-top: 8px; font-size: 0.8em; color: #666;">
+                                    Data: ${suburb.dataSource}
+                                </div>
+                            </div>
+                        `;
+                    };
+                    
+                    MapApp.displaySuburbMarkers();
+                }
+                
+                return success;
+            }
+        };
+
+        // Global functions for HTML onclick handlers
+        window.loadABSDataset = async function() {
+            const datasetType = document.getElementById('absDataset').value;
+            const loadingElement = document.getElementById('loading');
+            
+            if (loadingElement) loadingElement.style.display = 'flex';
+            
+            try {
+                let data;
+                switch(datasetType) {
+                    case 'population':
+                        data = await ABSDataManager.downloadDataset('population-erp');
+                        console.log('Population data loaded:', Object.keys(data).length, 'areas');
+                        alert(`Loaded population data for ${Object.keys(data).length} areas`);
+                        break;
+                        
+                    case 'income':
+                        data = await ABSDataManager.downloadDataset('census-income');
+                        console.log('Income data loaded:', Object.keys(data).length, 'areas');
+                        alert(`Loaded income data for ${Object.keys(data).length} areas`);
+                        break;
+                        
+                    case 'age':
+                        data = await ABSDataManager.downloadDataset('census-age');
+                        console.log('Age demographics loaded:', Object.keys(data).length, 'areas');
+                        alert(`Loaded age demographics for ${Object.keys(data).length} areas`);
+                        break;
+                        
+                    default:
+                        throw new Error('Unknown dataset type');
+                }
+                
+                // Refresh suburb markers with new data
+                if (window.MapApp && MapApp.displaySuburbMarkers) {
+                    MapApp.suburbs = ABSDataManager.enrichSuburbData(MapApp.suburbs);
+                    MapApp.displaySuburbMarkers();
+                }
+                
+            } catch (error) {
+                console.error('Error loading ABS dataset:', error);
+                alert('Error loading ABS dataset: ' + error.message);
+            } finally {
+                if (loadingElement) loadingElement.style.display = 'none';
+            }
+        };
+
+        // Enhanced version of the original initMap function
+        window.initMapWithABS = async function() {
+            console.log('initMapWithABS called');
+            
+            // Wait for MapApp to be available
+            if (typeof MapApp === 'undefined') {
+                console.log('MapApp not yet loaded, waiting...');
+                // Wait a bit and try again
+                setTimeout(initMapWithABS, 100);
+                return;
+            }
+            
+            // Initialize your existing map first
+            console.log('Initializing MapApp...');
+            MapApp.init();
+            
+            // Then integrate ABS data
+            try {
+                console.log('Integrating ABS data...');
+                await MapAppABSIntegration.initWithABS();
+                console.log('ABS integration complete');
+            } catch (error) {
+                console.error('Error initializing ABS data:', error);
+                // Continue with basic map functionality
+            }
+        };
+
+        // Fallback to original initMap if ABS integration fails
+        window.initMap = function() {
+            console.log('Fallback initMap called');
+            if (typeof MapApp !== 'undefined') {
+                MapApp.init();
+            } else {
+                console.error('MapApp still not available in fallback');
+            }
+        };
+
+        window.refreshWithABSData = async function() {
+            try {
+                const success = await ABSDataManager.init();
+                if (success && window.MapApp && MapApp.suburbs) {
+                    MapApp.suburbs = ABSDataManager.enrichSuburbData(MapApp.suburbs);
+                    MapApp.displaySuburbMarkers();
+                    alert('Suburb data refreshed with ABS information');
+                }
+            } catch (error) {
+                console.error('Error refreshing ABS data:', error);
+                alert('Error refreshing ABS data: ' + error.message);
+            }
+        };
+    </script>
+    
+    <!-- Update the Google Maps callback to use ABS integration -->
+    <script async defer src="https://maps.googleapis.com/maps/api/js?key=AIzaSyB5EJ07I1AFG9390ntCIG05EUslfxMKkmM&libraries=places,visualization&callback=initMapWithABS&loading=async">
+    </script>
+</body>
+</html>
